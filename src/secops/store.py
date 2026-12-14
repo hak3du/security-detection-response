@@ -115,21 +115,30 @@ class SQLiteStore:
                 elif existing["rule_id"] != rule_id or existing["payload"] != payload:
                     raise ValueError(f"conflicting alert_id already stored: {alert_id}")
             if case is not None:
-                self._insert_immutable("cases", "case_id", case.case_id, case_payload)
-                for sequence, entry_hash, payload in evidence_rows:
-                    existing = self.connection.execute(
-                        "SELECT payload FROM evidence WHERE case_id = ? AND sequence = ?",
-                        (case.case_id, sequence),
-                    ).fetchone()
-                    if existing is None:
+                existing_case = self.connection.execute(
+                    "SELECT payload FROM cases WHERE case_id = ?", (case.case_id,)
+                ).fetchone()
+                if existing_case is None:
+                    self.connection.execute(
+                        "INSERT INTO cases(case_id, payload) VALUES (?, ?)",
+                        (case.case_id, case_payload),
+                    )
+                    for sequence, entry_hash, payload in evidence_rows:
                         self.connection.execute(
                             "INSERT INTO evidence(case_id, sequence, entry_hash, payload) VALUES (?, ?, ?, ?)",
                             (case.case_id, sequence, entry_hash, payload),
                         )
-                    elif existing["payload"] != payload:
-                        raise ValueError(
-                            f"conflicting evidence for case {case.case_id} sequence {sequence}"
-                        )
+                else:
+                    # Case IDs are derived from their alert set. Replays retain the
+                    # first persisted case and evidence timestamps rather than
+                    # overwriting the original observation with a regenerated ledger.
+                    prior = json.loads(existing_case["payload"])
+                    if (
+                        prior.get("case_id") != case.case_id
+                        or prior.get("alert_ids") != case.alert_ids
+                        or prior.get("severity") != case.severity
+                    ):
+                        raise ValueError(f"conflicting case_id already stored: {case.case_id}")
 
     def _insert_immutable(self, table: str, key_column: str, key: str, payload: str) -> None:
         existing = self.connection.execute(
