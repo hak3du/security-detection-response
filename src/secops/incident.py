@@ -111,6 +111,8 @@ class IncidentCase:
             raise ValueError("alert_ids must be unique")
 
     def transition(self, new_status: CaseStatus, *, closure_summary: str | None = None) -> None:
+        if not isinstance(new_status, CaseStatus):
+            raise ValueError("new_status must be a CaseStatus")
         if new_status not in _ALLOWED_TRANSITIONS[self.status]:
             raise ValueError(f"invalid case transition: {self.status.value} -> {new_status.value}")
         if new_status == CaseStatus.CLOSED and not (closure_summary and closure_summary.strip()):
