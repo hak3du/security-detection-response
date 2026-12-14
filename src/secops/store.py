@@ -181,14 +181,13 @@ class SQLiteStore:
 
     def verify_integrity(self) -> dict[str, Any]:
         """Recompute every persisted evidence hash and previous-hash link."""
-        case_ids = [
-            row["case_id"] for row in self.connection.execute(
-                "SELECT case_id FROM cases ORDER BY case_id"
-            )
-        ]
+        case_rows = self.connection.execute(
+            "SELECT case_id, payload FROM cases ORDER BY case_id"
+        ).fetchall()
         invalid: list[str] = []
         entries_checked = 0
-        for case_id in case_ids:
+        for case_row in case_rows:
+            case_id = case_row["case_id"]
             rows = self.connection.execute(
                 "SELECT sequence, entry_hash, payload FROM evidence "
                 "WHERE case_id = ? ORDER BY sequence",
@@ -196,8 +195,14 @@ class SQLiteStore:
             ).fetchall()
             previous_hash = "0" * 64
             valid = True
-            for expected_sequence, row in enumerate(rows, 1):
-                try:
+            try:
+                case_payload = json.loads(case_row["payload"])
+                expected_entries = case_payload["evidence"]
+                if not isinstance(expected_entries, list) or len(expected_entries) != len(rows):
+                    valid = False
+                for expected_sequence, row in enumerate(rows, 1):
+                    if not valid:
+                        break
                     entry = json.loads(row["payload"])
                     hash_payload = {
                         "sequence": entry["sequence"],
@@ -209,7 +214,8 @@ class SQLiteStore:
                     }
                     digest = hashlib.sha256(_canonical(hash_payload).encode("utf-8")).hexdigest()
                     if (
-                        entry["sequence"] != expected_sequence
+                        _canonical(entry) != _canonical(expected_entries[expected_sequence - 1])
+                        or entry["sequence"] != expected_sequence
                         or row["sequence"] != expected_sequence
                         or entry["previous_hash"] != previous_hash
                         or entry["entry_hash"] != row["entry_hash"]
@@ -219,9 +225,8 @@ class SQLiteStore:
                         break
                     previous_hash = entry["entry_hash"]
                     entries_checked += 1
-                except (KeyError, TypeError, ValueError, json.JSONDecodeError):
-                    valid = False
-                    break
+            except (KeyError, TypeError, ValueError, json.JSONDecodeError):
+                valid = False
             if not valid:
                 invalid.append(case_id)
 
