@@ -1,0 +1,32 @@
+from pathlib import Path
+
+import pytest
+
+from secops.events import SecurityEvent, load_jsonl
+
+
+def test_load_jsonl_sorts_events_by_timestamp():
+    fixture = Path(__file__).parents[1] / "data/events/authentication.jsonl"
+    events = load_jsonl(fixture)
+    assert len(events) == 9
+    assert events == sorted(events, key=lambda event: (event.timestamp, event.event_id))
+
+
+def test_event_rejects_timestamp_without_timezone():
+    raw = {
+        "event_id": "e1", "timestamp": "2026-12-14T08:00:00",
+        "event_type": "authentication", "source": "test", "principal": "user",
+        "outcome": "success", "resource": "app", "attributes": {},
+    }
+    with pytest.raises(ValueError, match="timezone"):
+        SecurityEvent.from_mapping(raw)
+
+
+def test_event_rejects_non_object_attributes():
+    raw = {
+        "event_id": "e1", "timestamp": "2026-12-14T08:00:00Z",
+        "event_type": "authentication", "source": "test", "principal": "user",
+        "outcome": "success", "resource": "app", "attributes": [],
+    }
+    with pytest.raises(ValueError, match="JSON object"):
+        SecurityEvent.from_mapping(raw)
