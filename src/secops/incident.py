@@ -55,9 +55,11 @@ class EvidenceLedger:
         self, *, evidence_type: str, reference: str, note: str,
         recorded_at: datetime | None = None,
     ) -> EvidenceEntry:
-        if not evidence_type.strip() or not reference.strip() or not note.strip():
-            raise ValueError("evidence_type, reference, and note must be non-empty")
+        if not all(isinstance(value, str) and value.strip() for value in (evidence_type, reference, note)):
+            raise ValueError("evidence_type, reference, and note must be non-empty strings")
         timestamp = recorded_at or datetime.now(timezone.utc)
+        if not isinstance(timestamp, datetime):
+            raise ValueError("recorded_at must be a datetime")
         if timestamp.tzinfo is None:
             raise ValueError("recorded_at must include a timezone")
         previous_hash = self.entries[-1].entry_hash if self.entries else "0" * 64
@@ -113,8 +115,12 @@ class IncidentCase:
             raise ValueError("title must be a non-empty string")
         if not isinstance(self.status, CaseStatus):
             raise ValueError("status must be a CaseStatus")
-        if self.severity not in {"low", "medium", "high", "critical"}:
+        if not isinstance(self.severity, str) or self.severity not in {"low", "medium", "high", "critical"}:
             raise ValueError("severity must be low, medium, high, or critical")
+        if not isinstance(self.alert_ids, list) or not all(
+            isinstance(alert_id, str) and alert_id.strip() for alert_id in self.alert_ids
+        ):
+            raise ValueError("alert_ids must be a list of non-empty strings")
         if len(self.alert_ids) != len(set(self.alert_ids)):
             raise ValueError("alert_ids must be unique")
 
@@ -135,7 +141,9 @@ class IncidentCase:
             raise ValueError("new_status must be a CaseStatus")
         if new_status not in _ALLOWED_TRANSITIONS[self.status]:
             raise ValueError(f"invalid case transition: {self.status.value} -> {new_status.value}")
-        if new_status == CaseStatus.CLOSED and not (closure_summary and closure_summary.strip()):
+        if new_status == CaseStatus.CLOSED and not (
+            isinstance(closure_summary, str) and closure_summary.strip()
+        ):
             raise ValueError("closure_summary is required to close a case")
         self.status = new_status
         if new_status == CaseStatus.CLOSED:
