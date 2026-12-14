@@ -156,18 +156,24 @@ class SecurityEvent:
 
 
 def load_jsonl(path: str | Path) -> list[SecurityEvent]:
-    """Load bounded JSON Lines events, rejecting ambiguous or malformed records."""
+    """Load bounded JSON Lines events without reading an unbounded line into memory."""
     events: list[SecurityEvent] = []
     seen_event_ids: set[str] = set()
-    with Path(path).open("r", encoding="utf-8") as stream:
-        for line_number, line in enumerate(stream, 1):
-            if len(line.encode("utf-8")) > MAX_JSONL_LINE_BYTES:
+    with Path(path).open("rb") as stream:
+        line_number = 0
+        while True:
+            raw_line = stream.readline(MAX_JSONL_LINE_BYTES + 1)
+            if not raw_line:
+                break
+            line_number += 1
+            if len(raw_line) > MAX_JSONL_LINE_BYTES:
                 raise ValueError(
                     f"{path}:{line_number}: JSONL record exceeds {MAX_JSONL_LINE_BYTES} bytes"
                 )
-            if not line.strip() or line.lstrip().startswith("#"):
-                continue
             try:
+                line = raw_line.decode("utf-8")
+                if not line.strip() or line.lstrip().startswith("#"):
+                    continue
                 raw = json.loads(
                     line, object_pairs_hook=_reject_duplicate_keys, parse_constant=_reject_constant
                 )
@@ -178,10 +184,9 @@ def load_jsonl(path: str | Path) -> list[SecurityEvent]:
                     raise ValueError(f"Duplicate event_id: {event.event_id}")
                 seen_event_ids.add(event.event_id)
                 events.append(event)
-            except (json.JSONDecodeError, ValueError, RecursionError) as exc:
+            except (UnicodeDecodeError, json.JSONDecodeError, ValueError, RecursionError) as exc:
                 raise ValueError(f"{path}:{line_number}: {exc}") from exc
     return sorted(events, key=lambda event: (event.timestamp, event.event_id))
-
 
 def events_from_mappings(rows: Iterable[dict[str, Any]]) -> list[SecurityEvent]:
     events = [SecurityEvent.from_mapping(row) for row in rows]
