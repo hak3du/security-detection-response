@@ -1,12 +1,30 @@
 """Loading and validation for normalized security events."""
-
 from __future__ import annotations
 
 import json
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Iterable
+from types import MappingProxyType
+from typing import Any, Iterable, Mapping
+
+
+def _freeze(value: Any) -> Any:
+    """Recursively freeze parsed JSON so frozen events are actually immutable."""
+    if isinstance(value, dict):
+        return MappingProxyType({key: _freeze(item) for key, item in value.items()})
+    if isinstance(value, list):
+        return tuple(_freeze(item) for item in value)
+    return value
+
+
+def thaw_json(value: Any) -> Any:
+    """Return ordinary JSON-compatible containers from frozen event attributes."""
+    if isinstance(value, Mapping):
+        return {key: thaw_json(item) for key, item in value.items()}
+    if isinstance(value, tuple):
+        return [thaw_json(item) for item in value]
+    return value
 
 
 @dataclass(frozen=True, slots=True)
@@ -18,7 +36,7 @@ class SecurityEvent:
     principal: str
     outcome: str
     resource: str
-    attributes: dict[str, Any]
+    attributes: Mapping[str, Any]
 
     @classmethod
     def from_mapping(cls, raw: dict[str, Any]) -> "SecurityEvent":
@@ -28,33 +46,37 @@ class SecurityEvent:
         missing = [key for key in required if key not in raw or raw[key] is None or raw[key] == ""]
         if missing:
             raise ValueError(f"Missing required event fields: {', '.join(missing)}")
-        for key in ("event_id", "timestamp", "event_type", "source", "principal", "outcome", "resource"):
+        for key in required:
             if not isinstance(raw[key], str):
                 raise ValueError(f"Event field {key} must be a string")
-        if not raw["event_id"].strip():
-            raise ValueError("Event field event_id must not be blank")
+            if not raw[key].strip():
+                raise ValueError(f"Event field {key} must not be blank")
 
         timestamp_text = raw["timestamp"]
         try:
             timestamp = datetime.fromisoformat(timestamp_text.replace("Z", "+00:00"))
         except ValueError as exc:
             raise ValueError(f"Invalid ISO-8601 timestamp: {timestamp_text}") from exc
-        if timestamp.tzinfo is None:
+        if timestamp.tzinfo is None or timestamp.utcoffset() is None:
             raise ValueError("Event timestamp must include a timezone")
 
         attributes = raw.get("attributes", {})
         if not isinstance(attributes, dict):
             raise ValueError("Event attributes must be a JSON object")
+        try:
+            json.dumps(attributes)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("Event attributes must contain JSON-compatible values") from exc
 
         return cls(
-            event_id=str(raw["event_id"]),
+            event_id=raw["event_id"].strip(),
             timestamp=timestamp.astimezone(timezone.utc),
-            event_type=str(raw["event_type"]),
-            source=str(raw["source"]),
-            principal=str(raw["principal"]),
-            outcome=str(raw["outcome"]).lower(),
-            resource=str(raw["resource"]),
-            attributes=attributes,
+            event_type=raw["event_type"].strip(),
+            source=raw["source"].strip(),
+            principal=raw["principal"].strip(),
+            outcome=raw["outcome"].strip().lower(),
+            resource=raw["resource"].strip(),
+            attributes=_freeze(attributes),
         )
 
 
