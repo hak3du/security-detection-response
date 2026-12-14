@@ -5,6 +5,7 @@ claims that an account or host is compromised.
 """
 from __future__ import annotations
 
+from collections import deque
 from dataclasses import asdict, dataclass
 from datetime import timedelta
 from typing import Iterable
@@ -98,7 +99,11 @@ def detect_authentication_bursts(
 def detect_failure_then_success(
     events: Iterable[SecurityEvent], failure_threshold: int = 3, window_minutes: int = 10
 ) -> list[Alert]:
-    """Detect a successful sign-in preceded by a burst of failures for that principal."""
+    """Detect the first success after a threshold of recent failures per principal.
+
+    A successful event closes the current failure sequence, preventing repeated
+    success events from re-alerting on the same pre-authentication failures.
+    """
     if failure_threshold < 1:
         raise ValueError("failure_threshold must be positive")
     if window_minutes < 1:
@@ -112,35 +117,37 @@ def detect_failure_then_success(
     alerts: list[Alert] = []
     window = timedelta(minutes=window_minutes)
     for principal, principal_events in sorted(by_principal.items()):
-        ordered = _ordered(principal_events)
-        for index, success in enumerate(ordered):
-            if success.outcome != "success":
+        recent_failures: deque[SecurityEvent] = deque()
+        for event in _ordered(principal_events):
+            while recent_failures and event.timestamp - recent_failures[0].timestamp > window:
+                recent_failures.popleft()
+
+            if event.outcome == "failure":
+                recent_failures.append(event)
                 continue
-            prior_failures = [
-                event for event in ordered[:index]
-                if event.outcome == "failure"
-                and timedelta(0) <= success.timestamp - event.timestamp <= window
-            ]
-            if len(prior_failures) < failure_threshold:
+            if event.outcome != "success":
                 continue
-            evidence = prior_failures + [success]
-            ids = tuple(event.event_id for event in evidence)
-            alerts.append(Alert(
-                alert_id=f"AUTH-SEQUENCE-{principal}-{success.event_id}",
-                rule_id="AUTH-002",
-                title="Successful sign-in after repeated failures",
-                severity="critical",
-                confidence="high",
-                principal=principal,
-                event_ids=ids,
-                rationale=(
-                    f"A successful authentication for {principal} followed "
-                    f"{len(prior_failures)} failed attempts within {window_minutes} minutes. "
-                    "Validate user intent, MFA, source IP/device, and session activity."
-                ),
-                first_seen=evidence[0].timestamp.isoformat(),
-                last_seen=success.timestamp.isoformat(),
-            ))
+
+            if len(recent_failures) >= failure_threshold:
+                evidence = list(recent_failures) + [event]
+                ids = tuple(item.event_id for item in evidence)
+                alerts.append(Alert(
+                    alert_id=f"AUTH-SEQUENCE-{principal}-{event.event_id}",
+                    rule_id="AUTH-002",
+                    title="Successful sign-in after repeated failures",
+                    severity="critical",
+                    confidence="high",
+                    principal=principal,
+                    event_ids=ids,
+                    rationale=(
+                        f"A successful authentication for {principal} followed "
+                        f"{len(recent_failures)} failed attempts within {window_minutes} minutes. "
+                        "Validate user intent, MFA, source IP/device, and session activity."
+                    ),
+                    first_seen=evidence[0].timestamp.isoformat(),
+                    last_seen=event.timestamp.isoformat(),
+                ))
+            recent_failures.clear()
     return alerts
 
 
