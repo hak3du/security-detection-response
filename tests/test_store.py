@@ -1,9 +1,11 @@
 import sqlite3
+from dataclasses import replace
+from datetime import datetime, timezone
 
 import pytest
 
 from secops.detections import run_detections
-from secops.events import load_jsonl
+from secops.events import SecurityEvent, load_jsonl
 from secops.incident import build_investigation_case
 from secops.store import SQLiteStore
 
@@ -22,7 +24,8 @@ def test_sqlite_store_persists_run_and_is_idempotent(tmp_path):
     with SQLiteStore(path) as store:
         store.persist_run(events, alerts, case)
         first = store.counts()
-        store.persist_run(events, alerts, case)
+        replayed_case = build_investigation_case(alerts, events)
+        store.persist_run(events, alerts, replayed_case)
         assert store.counts() == first
         assert first == {
             "events": len(events), "alerts": len(alerts), "cases": 1,
@@ -35,19 +38,24 @@ def test_sqlite_store_rejects_identifier_reuse_with_changed_content(tmp_path):
     with SQLiteStore(tmp_path / "secops.db") as store:
         store.persist_run(events, alerts, case)
         altered = list(events)
-        from dataclasses import replace
         altered[0] = replace(altered[0], resource="different-resource")
         with pytest.raises(ValueError, match="conflicting event_id"):
             store.persist_run(altered, alerts, case)
 
 
-def test_sqlite_store_rolls_back_entire_batch_on_conflict(tmp_path):
+def test_sqlite_store_rolls_back_new_rows_when_later_record_conflicts(tmp_path):
     events, alerts, case = _run()
     with SQLiteStore(tmp_path / "secops.db") as store:
         store.persist_run(events, alerts, case)
         before = store.counts()
+        new_event = SecurityEvent(
+            event_id="new-event", timestamp=datetime(2026, 12, 14, tzinfo=timezone.utc),
+            event_type="authentication", source="test", principal="new-user",
+            outcome="success", resource="portal", attributes={},
+        )
+        altered_existing = replace(events[0], resource="tampered-resource")
         with pytest.raises(ValueError, match="conflicting event_id"):
-            store.persist_run(events + [events[0]], alerts, case)
+            store.persist_run([new_event, altered_existing], alerts, case)
         assert store.counts() == before
 
 
