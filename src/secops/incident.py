@@ -103,8 +103,12 @@ class IncidentCase:
     closure_summary: str | None = None
 
     def __post_init__(self) -> None:
-        if not self.case_id.strip() or not self.title.strip():
-            raise ValueError("case_id and title must be non-empty")
+        if not isinstance(self.case_id, str) or not self.case_id.strip():
+            raise ValueError("case_id must be a non-empty string")
+        if not isinstance(self.title, str) or not self.title.strip():
+            raise ValueError("title must be a non-empty string")
+        if not isinstance(self.status, CaseStatus):
+            raise ValueError("status must be a CaseStatus")
         if self.severity not in {"low", "medium", "high", "critical"}:
             raise ValueError("severity must be low, medium, high, or critical")
         if len(self.alert_ids) != len(set(self.alert_ids)):
