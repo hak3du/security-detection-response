@@ -1,6 +1,7 @@
 """Transactional SQLite persistence for local detection runs."""
 from __future__ import annotations
 
+import hashlib
 import json
 import sqlite3
 from pathlib import Path
@@ -177,6 +178,59 @@ class SQLiteStore:
             )
         elif existing["payload"] != payload:
             raise ValueError(f"conflicting {key_column} already stored: {key}")
+
+    def verify_integrity(self) -> dict[str, Any]:
+        """Recompute every persisted evidence hash and previous-hash link."""
+        case_ids = [
+            row["case_id"] for row in self.connection.execute(
+                "SELECT case_id FROM cases ORDER BY case_id"
+            )
+        ]
+        invalid: list[str] = []
+        entries_checked = 0
+        for case_id in case_ids:
+            rows = self.connection.execute(
+                "SELECT sequence, entry_hash, payload FROM evidence "
+                "WHERE case_id = ? ORDER BY sequence",
+                (case_id,),
+            ).fetchall()
+            previous_hash = "0" * 64
+            valid = True
+            for expected_sequence, row in enumerate(rows, 1):
+                try:
+                    entry = json.loads(row["payload"])
+                    hash_payload = {
+                        "sequence": entry["sequence"],
+                        "recorded_at": entry["recorded_at"],
+                        "evidence_type": entry["evidence_type"],
+                        "reference": entry["reference"],
+                        "note": entry["note"],
+                        "previous_hash": entry["previous_hash"],
+                    }
+                    digest = hashlib.sha256(_canonical(hash_payload).encode("utf-8")).hexdigest()
+                    if (
+                        entry["sequence"] != expected_sequence
+                        or row["sequence"] != expected_sequence
+                        or entry["previous_hash"] != previous_hash
+                        or entry["entry_hash"] != row["entry_hash"]
+                        or digest != entry["entry_hash"]
+                    ):
+                        valid = False
+                        break
+                    previous_hash = entry["entry_hash"]
+                    entries_checked += 1
+                except (KeyError, TypeError, ValueError, json.JSONDecodeError):
+                    valid = False
+                    break
+            if not valid:
+                invalid.append(case_id)
+
+        return {
+            "valid": not invalid,
+            "cases_checked": len(case_ids),
+            "entries_checked": entries_checked,
+            "invalid_cases": invalid,
+        }
 
     def counts(self) -> dict[str, int]:
         return {
