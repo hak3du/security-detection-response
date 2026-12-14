@@ -10,7 +10,11 @@ import json
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
-from typing import Any
+from typing import Any, Iterable, TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .detections import Alert
+    from .events import SecurityEvent
 
 
 class CaseStatus(str, Enum):
@@ -114,6 +118,18 @@ class IncidentCase:
         if len(self.alert_ids) != len(set(self.alert_ids)):
             raise ValueError("alert_ids must be unique")
 
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "case_id": self.case_id,
+            "title": self.title,
+            "severity": self.severity,
+            "status": self.status.value,
+            "alert_ids": list(self.alert_ids),
+            "closure_summary": self.closure_summary,
+            "evidence": self.ledger.to_list(),
+            "evidence_integrity_verified": self.ledger.verify(),
+        }
+
     def transition(self, new_status: CaseStatus, *, closure_summary: str | None = None) -> None:
         if not isinstance(new_status, CaseStatus):
             raise ValueError("new_status must be a CaseStatus")
@@ -124,3 +140,41 @@ class IncidentCase:
         self.status = new_status
         if new_status == CaseStatus.CLOSED:
             self.closure_summary = closure_summary.strip()
+
+
+
+def build_investigation_case(alerts: Iterable["Alert"], events: Iterable["SecurityEvent"]) -> IncidentCase:
+    """Create a deterministic, evidence-linked triage case from one detection run."""
+    materialized_alerts = sorted(alerts, key=lambda alert: (alert.first_seen, alert.rule_id, alert.alert_id))
+    materialized_events = {event.event_id: event for event in events}
+    if not materialized_alerts:
+        raise ValueError("at least one alert is required to create an investigation case")
+
+    alert_ids = [alert.alert_id for alert in materialized_alerts]
+    case_digest = hashlib.sha256("|".join(alert_ids).encode("utf-8")).hexdigest()[:12].upper()
+    severity_rank = {"low": 1, "medium": 2, "high": 3, "critical": 4}
+    severity = max((alert.severity for alert in materialized_alerts), key=lambda value: severity_rank[value])
+    case = IncidentCase(
+        case_id=f"INC-{case_digest}",
+        title=f"Detection triage: {len(materialized_alerts)} alert(s)",
+        severity=severity,
+        alert_ids=alert_ids,
+    )
+
+    referenced_event_ids = sorted({event_id for alert in materialized_alerts for event_id in alert.event_ids})
+    for alert in materialized_alerts:
+        case.ledger.append(
+            evidence_type="alert",
+            reference=alert.alert_id,
+            note=f"{alert.rule_id}: {alert.title}. {alert.rationale}",
+        )
+    for event_id in referenced_event_ids:
+        if event_id not in materialized_events:
+            raise ValueError(f"alert references missing event_id: {event_id}")
+        event = materialized_events[event_id]
+        case.ledger.append(
+            evidence_type="event_reference",
+            reference=event_id,
+            note=f"Source={event.source}; type={event.event_type}; principal={event.principal}; resource={event.resource}",
+        )
+    return case
