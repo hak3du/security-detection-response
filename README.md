@@ -14,7 +14,8 @@ A locally executable security-operations engineering lab for event validation, e
 - Incident case state machine with explicit transition and closure controls.
 - SHA-256 chained evidence ledger with integrity verification.
 - Local CLI output in readable or JSON form.
-- Automated positive, negative, boundary, ordering, and integrity tests.
+- Scenario-based evaluation with per-rule precision, recall, and F1.
+- Automated positive, negative, boundary, ordering, input-validation, and integrity tests.
 
 ## Quick start
 
@@ -28,6 +29,7 @@ python -m pip install -e ".[dev]"
 pytest
 python -m secops.cli detect data/events/authentication.jsonl
 python -m secops.cli detect data/events/authentication.jsonl --output json
+python -m secops.cli evaluate data/evaluation/scenarios.json
 ```
 
 ## Repository map
@@ -49,6 +51,16 @@ docs/             Architecture, trust boundaries, and response runbooks
 | IAM-002 | Privileged role assignment | Successful assignment of a known privileged role or explicit boolean flag |
 
 Rules emit investigative leads, not proof of compromise. Thresholds require environment-specific baselining before operational use.
+
+## Detection evaluation
+
+Run the labelled synthetic scenario suite:
+
+```bash
+python -m secops.cli evaluate data/evaluation/scenarios.json
+```
+
+The evaluator compares emitted rule IDs with explicit expected labels and reports per-rule and aggregate precision, recall, and F1. The bundled scenarios are a smoke-test corpus, not a statistically meaningful benchmark or evidence of real-world detection efficacy. Extend the corpus with independently reviewed benign and malicious cases before making operational performance claims.
 
 ## Engineering and evidence limits
 
