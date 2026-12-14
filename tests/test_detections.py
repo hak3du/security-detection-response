@@ -85,3 +85,17 @@ def test_combined_detection_output_is_deterministic_for_input_order():
     first = [alert.to_dict() for alert in run_detections(events)]
     second = [alert.to_dict() for alert in run_detections(reversed(events))]
     assert first == second
+
+
+def test_failure_success_sequence_emits_only_once_after_first_success():
+    events = [make_event(f"f{i}", i, "failure") for i in range(3)]
+    events.extend([make_event("ok1", 4, "success"), make_event("ok2", 5, "success")])
+    alerts = detect_failure_then_success(events)
+    assert len(alerts) == 1
+    assert alerts[0].event_ids[-1] == "ok1"
+
+
+def test_failure_success_sequence_expires_outside_window():
+    events = [make_event(f"f{i}", i, "failure") for i in range(3)]
+    events.append(make_event("late-success", 14, "success"))
+    assert detect_failure_then_success(events) == []
