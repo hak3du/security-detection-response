@@ -101,3 +101,15 @@ def test_persisted_evidence_verification_detects_database_tampering(tmp_path):
         )
         assert store.verify_integrity()["valid"] is False
         assert store.verify_integrity()["invalid_cases"] == [case.case_id]
+
+
+def test_persisted_evidence_verification_detects_deleted_entries(tmp_path):
+    events, alerts, case = _run()
+    with SQLiteStore(tmp_path / "secops.db") as store:
+        store.persist_run(events, alerts, case)
+        store.connection.execute(
+            "DELETE FROM evidence WHERE case_id = ? AND sequence = 1", (case.case_id,)
+        )
+        report = store.verify_integrity()
+        assert report["valid"] is False
+        assert report["invalid_cases"] == [case.case_id]
