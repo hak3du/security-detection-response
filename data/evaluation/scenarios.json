@@ -1,0 +1,379 @@
+[
+  {
+    "scenario_id": "credential-attack-followed-by-access",
+    "expected_rule_ids": [
+      "AUTH-001",
+      "AUTH-002"
+    ],
+    "events": [
+      {
+        "event_id": "spray-1",
+        "timestamp": "2026-12-14T10:00:00Z",
+        "event_type": "authentication",
+        "source": "synthetic-idp",
+        "principal": "analyst@example.test",
+        "outcome": "failure",
+        "resource": "portal",
+        "attributes": {
+          "source_ip": "192.0.2.10"
+        }
+      },
+      {
+        "event_id": "spray-2",
+        "timestamp": "2026-12-14T10:01:00Z",
+        "event_type": "authentication",
+        "source": "synthetic-idp",
+        "principal": "analyst@example.test",
+        "outcome": "failure",
+        "resource": "portal",
+        "attributes": {
+          "source_ip": "192.0.2.10"
+        }
+      },
+      {
+        "event_id": "spray-3",
+        "timestamp": "2026-12-14T10:02:00Z",
+        "event_type": "authentication",
+        "source": "synthetic-idp",
+        "principal": "analyst@example.test",
+        "outcome": "failure",
+        "resource": "portal",
+        "attributes": {
+          "source_ip": "192.0.2.10"
+        }
+      },
+      {
+        "event_id": "spray-4",
+        "timestamp": "2026-12-14T10:03:00Z",
+        "event_type": "authentication",
+        "source": "synthetic-idp",
+        "principal": "analyst@example.test",
+        "outcome": "failure",
+        "resource": "portal",
+        "attributes": {
+          "source_ip": "192.0.2.10"
+        }
+      },
+      {
+        "event_id": "spray-5",
+        "timestamp": "2026-12-14T10:04:00Z",
+        "event_type": "authentication",
+        "source": "synthetic-idp",
+        "principal": "analyst@example.test",
+        "outcome": "failure",
+        "resource": "portal",
+        "attributes": {
+          "source_ip": "192.0.2.10"
+        }
+      },
+      {
+        "event_id": "spray-success",
+        "timestamp": "2026-12-14T10:05:00Z",
+        "event_type": "authentication",
+        "source": "synthetic-idp",
+        "principal": "analyst@example.test",
+        "outcome": "success",
+        "resource": "portal",
+        "attributes": {
+          "source_ip": "192.0.2.10",
+          "mfa": "unknown"
+        }
+      }
+    ]
+  },
+  {
+    "scenario_id": "normal-user-authentication",
+    "expected_rule_ids": [],
+    "events": [
+      {
+        "event_id": "normal-1",
+        "timestamp": "2026-12-14T11:00:00Z",
+        "event_type": "authentication",
+        "source": "synthetic-idp",
+        "principal": "staff@example.test",
+        "outcome": "success",
+        "resource": "portal",
+        "attributes": {
+          "mfa": "satisfied"
+        }
+      }
+    ]
+  },
+  {
+    "scenario_id": "privileged-role-grant",
+    "expected_rule_ids": [
+      "IAM-002"
+    ],
+    "events": [
+      {
+        "event_id": "role-1",
+        "timestamp": "2026-12-14T12:00:00Z",
+        "event_type": "role_assignment",
+        "source": "synthetic-idp",
+        "principal": "admin@example.test",
+        "outcome": "success",
+        "resource": "tenant",
+        "attributes": {
+          "role": "Global Administrator",
+          "actor": "operator@example.test"
+        }
+      }
+    ]
+  },
+  {
+    "scenario_id": "dispersed-failures-no-burst",
+    "expected_rule_ids": [],
+    "events": [
+      {
+        "event_id": "dispersed-0",
+        "timestamp": "2026-12-14T13:00:00Z",
+        "event_type": "authentication",
+        "source": "synthetic-idp",
+        "principal": "user@example.test",
+        "outcome": "failure",
+        "resource": "portal",
+        "attributes": {}
+      },
+      {
+        "event_id": "dispersed-1",
+        "timestamp": "2026-12-15T04:00:00Z",
+        "event_type": "authentication",
+        "source": "synthetic-idp",
+        "principal": "user@example.test",
+        "outcome": "failure",
+        "resource": "portal",
+        "attributes": {}
+      },
+      {
+        "event_id": "dispersed-2",
+        "timestamp": "2026-12-15T19:00:00Z",
+        "event_type": "authentication",
+        "source": "synthetic-idp",
+        "principal": "user@example.test",
+        "outcome": "failure",
+        "resource": "portal",
+        "attributes": {}
+      },
+      {
+        "event_id": "dispersed-3",
+        "timestamp": "2026-12-16T10:00:00Z",
+        "event_type": "authentication",
+        "source": "synthetic-idp",
+        "principal": "user@example.test",
+        "outcome": "failure",
+        "resource": "portal",
+        "attributes": {}
+      },
+      {
+        "event_id": "dispersed-4",
+        "timestamp": "2026-12-17T01:00:00Z",
+        "event_type": "authentication",
+        "source": "synthetic-idp",
+        "principal": "user@example.test",
+        "outcome": "failure",
+        "resource": "portal",
+        "attributes": {}
+      }
+    ]
+  },
+  {
+    "scenario_id": "burst-without-success",
+    "expected_rule_ids": [
+      "AUTH-001"
+    ],
+    "events": [
+      {
+        "event_id": "burst-only-0",
+        "timestamp": "2026-12-14T13:00:00Z",
+        "event_type": "authentication",
+        "source": "synthetic-idp",
+        "principal": "user@example.test",
+        "outcome": "failure",
+        "resource": "portal",
+        "attributes": {}
+      },
+      {
+        "event_id": "burst-only-1",
+        "timestamp": "2026-12-14T13:01:00Z",
+        "event_type": "authentication",
+        "source": "synthetic-idp",
+        "principal": "user@example.test",
+        "outcome": "failure",
+        "resource": "portal",
+        "attributes": {}
+      },
+      {
+        "event_id": "burst-only-2",
+        "timestamp": "2026-12-14T13:02:00Z",
+        "event_type": "authentication",
+        "source": "synthetic-idp",
+        "principal": "user@example.test",
+        "outcome": "failure",
+        "resource": "portal",
+        "attributes": {}
+      },
+      {
+        "event_id": "burst-only-3",
+        "timestamp": "2026-12-14T13:03:00Z",
+        "event_type": "authentication",
+        "source": "synthetic-idp",
+        "principal": "user@example.test",
+        "outcome": "failure",
+        "resource": "portal",
+        "attributes": {}
+      },
+      {
+        "event_id": "burst-only-4",
+        "timestamp": "2026-12-14T13:04:00Z",
+        "event_type": "authentication",
+        "source": "synthetic-idp",
+        "principal": "user@example.test",
+        "outcome": "failure",
+        "resource": "portal",
+        "attributes": {}
+      }
+    ]
+  },
+  {
+    "scenario_id": "success-after-correlation-window",
+    "expected_rule_ids": [
+      "AUTH-001"
+    ],
+    "events": [
+      {
+        "event_id": "old-fail-0",
+        "timestamp": "2026-12-14T13:00:00Z",
+        "event_type": "authentication",
+        "source": "synthetic-idp",
+        "principal": "user@example.test",
+        "outcome": "failure",
+        "resource": "portal",
+        "attributes": {}
+      },
+      {
+        "event_id": "old-fail-1",
+        "timestamp": "2026-12-14T13:01:00Z",
+        "event_type": "authentication",
+        "source": "synthetic-idp",
+        "principal": "user@example.test",
+        "outcome": "failure",
+        "resource": "portal",
+        "attributes": {}
+      },
+      {
+        "event_id": "old-fail-2",
+        "timestamp": "2026-12-14T13:02:00Z",
+        "event_type": "authentication",
+        "source": "synthetic-idp",
+        "principal": "user@example.test",
+        "outcome": "failure",
+        "resource": "portal",
+        "attributes": {}
+      },
+      {
+        "event_id": "old-fail-3",
+        "timestamp": "2026-12-14T13:03:00Z",
+        "event_type": "authentication",
+        "source": "synthetic-idp",
+        "principal": "user@example.test",
+        "outcome": "failure",
+        "resource": "portal",
+        "attributes": {}
+      },
+      {
+        "event_id": "old-fail-4",
+        "timestamp": "2026-12-14T13:04:00Z",
+        "event_type": "authentication",
+        "source": "synthetic-idp",
+        "principal": "user@example.test",
+        "outcome": "failure",
+        "resource": "portal",
+        "attributes": {}
+      },
+      {
+        "event_id": "late-ok",
+        "timestamp": "2026-12-14T13:16:00Z",
+        "event_type": "authentication",
+        "source": "synthetic-idp",
+        "principal": "user@example.test",
+        "outcome": "success",
+        "resource": "portal",
+        "attributes": {}
+      }
+    ]
+  },
+  {
+    "scenario_id": "failed-privileged-role-change",
+    "expected_rule_ids": [],
+    "events": [
+      {
+        "event_id": "role-failed",
+        "timestamp": "2026-12-14T14:00:00Z",
+        "event_type": "role_assignment",
+        "source": "synthetic-idp",
+        "principal": "operator@example.test",
+        "outcome": "failure",
+        "resource": "tenant",
+        "attributes": {
+          "role": "Global Administrator",
+          "actor": "security@example.test"
+        }
+      }
+    ]
+  },
+  {
+    "scenario_id": "ordinary-role-assignment",
+    "expected_rule_ids": [],
+    "events": [
+      {
+        "event_id": "role-ordinary",
+        "timestamp": "2026-12-14T14:01:00Z",
+        "event_type": "role_assignment",
+        "source": "synthetic-idp",
+        "principal": "user@example.test",
+        "outcome": "success",
+        "resource": "tenant",
+        "attributes": {
+          "role": "Reader",
+          "actor": "security@example.test"
+        }
+      }
+    ]
+  },
+  {
+    "scenario_id": "sub-threshold-authentication-failures",
+    "expected_rule_ids": [],
+    "events": [
+      {
+        "event_id": "small-f1",
+        "timestamp": "2026-12-14T13:05:00Z",
+        "event_type": "authentication",
+        "source": "synthetic-idp",
+        "principal": "user@example.test",
+        "outcome": "failure",
+        "resource": "portal",
+        "attributes": {}
+      },
+      {
+        "event_id": "small-f2",
+        "timestamp": "2026-12-14T13:06:00Z",
+        "event_type": "authentication",
+        "source": "synthetic-idp",
+        "principal": "user@example.test",
+        "outcome": "failure",
+        "resource": "portal",
+        "attributes": {}
+      },
+      {
+        "event_id": "small-ok",
+        "timestamp": "2026-12-14T13:07:00Z",
+        "event_type": "authentication",
+        "source": "synthetic-idp",
+        "principal": "user@example.test",
+        "outcome": "success",
+        "resource": "portal",
+        "attributes": {}
+      }
+    ]
+  }
+]

@@ -1,26 +1,20 @@
 # Security Detection & Response
 
-A locally executable security-operations engineering lab for deterministic event ingestion, detection, alert triage, investigation, and response evidence.
+A locally executable security-operations engineering tool for validating normalized events, correlating authentication activity, producing explainable alerts, and preserving investigation records in SQLite.
 
-> **Scope:** This repository uses synthetic, explicitly labelled telemetry and local fixtures. It does not connect to production SIEM, EDR, Azure, Microsoft 365, or external services. Results demonstrate the behaviour of this implementation, not production platform operation.
+> **Scope:** Synthetic, explicitly labelled telemetry and local fixtures. No cloud account or external service is required. This is a local reference implementation, not a deployed SIEM or a claim of production incident-response experience.
 
-## Engineering objectives
+## Capabilities
 
-- Normalise heterogeneous security events into a stable schema.
-- Detect suspicious authentication and privilege activity using explainable rules.
-- Preserve rule identifiers, event references, severity, and rationale in each finding.
-- Support deterministic command-line execution and machine-readable JSON output.
-- Test positive, negative, malformed, and boundary cases.
-- Keep detection logic separate from ingestion, reporting, and response guidance.
-
-## Initial capability
-
-The first increment implements:
-1. A versioned normalized event model.
-2. Deterministic JSONL event loading.
-3. Explainable detections for repeated authentication failures and privileged role assignment.
-4. A CLI that emits structured alerts.
-5. Unit tests and a GitHub Actions test workflow.
+- Strict JSONL validation, timezone normalization and recursively immutable event attributes.
+- Deterministic authentication-burst detection.
+- Failure-to-success correlation scoped by principal, provider and available source IP/device/session identifiers.
+- Privileged-role assignment alerts with actor context.
+- Alert rationale, confidence, severity and source-event references.
+- Incident state machine and SHA-256 chained evidence ledger.
+- Optional SQLite persistence for events, alerts, cases and evidence records.
+- Transactional writes, foreign-key constraints, schema versioning, idempotent event/alert ingestion and persisted evidence-chain verification.
+- Scenario-based precision, recall and F1 evaluation against the bundled synthetic fixture set.
 
 ## Quick start
 
@@ -33,38 +27,46 @@ python -m venv .venv
 python -m pip install -e ".[dev]"
 pytest
 python -m secops.cli detect data/events/authentication.jsonl
+python -m secops.cli evaluate data/evaluation/scenarios.json
+python -m secops.cli investigate data/events/authentication.jsonl
 ```
 
-## Repository layout
+## Persist an investigation locally
 
-```text
-src/secops/       Core event and detection implementation
-data/events/      Synthetic JSONL event fixtures
-tests/            Automated tests
-docs/             Architecture and operational documentation
-.github/workflows Automated validation
+```bash
+python -m secops.cli investigate data/events/authentication.jsonl --database ./state/secops.db
+python -m secops.cli verify --database ./state/secops.db
+python -m secops.cli detect data/events/authentication.jsonl --database ./state/secops.db --output json
 ```
 
-## Security and evidence principles
+SQLite creates the parent directory when needed. Replaying identical event and alert records is idempotent. Reusing an identifier for different content is rejected rather than silently overwriting prior evidence.
 
-- Synthetic fixtures are not real incident evidence.
-- Detection thresholds are illustrative and configurable.
-- An alert is an investigative lead, not proof of compromise.
-- The engine does not execute containment actions.
-- Every finding should be reviewed for false positives and contextual risk.
-- No secrets, credentials, or personal data belong in fixtures.
+## Detection catalogue
 
-## Roadmap
+| Rule | Purpose | Default trigger |
+|---|---|---|
+| AUTH-001 | Authentication failure burst | 5+ failures in 10 minutes per principal |
+| AUTH-002 | Failure followed by success | 3+ failures in 10 minutes, same principal/provider and matching available source context |
+| IAM-002 | Privileged role assignment | Successful assignment of a known privileged role or explicit boolean flag |
 
-- [x] Normalized event contract and first deterministic detections
-- [ ] Correlation windows and alert deduplication
-- [ ] Investigation case model and evidence ledger
-- [ ] Response playbooks with approval gates
-- [ ] PowerShell host triage utilities
-- [ ] KQL query library with documented assumptions
-- [ ] Detection quality evaluation and false-positive fixtures
-- [ ] Release and evidence automation
+Rules produce investigative leads, not proof of compromise. Missing source context lowers AUTH-002 confidence. Thresholds require environment-specific baselining before operational use.
 
-## Validation status
+## Evaluation
 
-The repository's automated tests must be executed by CI or a local Python environment before any passing status is claimed. GitHub file creation alone does not execute the test suite.
+Run the labelled scenario suite:
+
+```bash
+python -m secops.cli evaluate data/evaluation/scenarios.json
+```
+
+The bundled cases are synthetic regression fixtures, not independently reviewed ground truth or a statistically meaningful benchmark. Their metrics must not be presented as real-world detection efficacy.
+
+## Trust boundaries and operational limits
+
+- Input events are only as trustworthy as their source; timestamps are normalized, not independently authenticated.
+- SQLite is a local persistence layer, not a multi-user database service or immutable evidence vault.
+- The evidence chain detects modification within the stored sequence. It is not signed, remotely anchored or protected from an attacker with database write access.
+- No external SIEM/EDR integration, automated containment, high availability or production SLA is implemented.
+- CI and local tests must execute successfully before a passing validation claim is made.
+
+See [architecture and trust boundaries](docs/architecture.md) and the [authentication-burst runbook](docs/runbooks/authentication-burst.md).
