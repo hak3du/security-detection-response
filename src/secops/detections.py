@@ -1,8 +1,4 @@
-"""Explainable, deterministic detections over normalized security events.
-
-Rules operate only on normalized events. They emit investigative leads, never
-claims that an account or host is compromised.
-"""
+"""Explainable, deterministic detections over normalized security events."""
 from __future__ import annotations
 
 from collections import deque
@@ -39,13 +35,7 @@ def _ordered(events: Iterable[SecurityEvent]) -> list[SecurityEvent]:
 def detect_authentication_bursts(
     events: Iterable[SecurityEvent], threshold: int = 5, window_minutes: int = 10
 ) -> list[Alert]:
-    """Return the densest qualifying failure window per principal.
-
-    A two-pointer scan is O(n log n) including sorting and O(n) after sorting.
-    Choosing one deterministic window per principal prevents alert storms from
-    overlapping windows; the selected window maximizes observed failures and
-    breaks ties by earliest start time.
-    """
+    """Return the densest qualifying failure window per principal."""
     if threshold < 2:
         raise ValueError("threshold must be at least 2")
     if window_minutes < 1:
@@ -78,7 +68,7 @@ def detect_authentication_bursts(
         best = ordered[best_left:best_right]
         ids = tuple(event.event_id for event in best)
         alerts.append(Alert(
-            alert_id=f"AUTH-BURST-{principal}-{ids[0]}-{ids[-1]}",
+            alert_id=f"AUTH-BURST-{ids[0]}-{ids[-1]}",
             rule_id="AUTH-001",
             title="Repeated authentication failures",
             severity="high",
@@ -96,27 +86,37 @@ def detect_authentication_bursts(
     return alerts
 
 
+def _auth_context(event: SecurityEvent) -> tuple[str, str, str]:
+    """Return explicit identity context; missing fields never match populated fields."""
+    attrs = event.attributes
+    return tuple(
+        str(attrs.get(key, "")).strip().lower()
+        for key in ("source_ip", "device_id", "session_id")
+    )
+
+
 def detect_failure_then_success(
     events: Iterable[SecurityEvent], failure_threshold: int = 3, window_minutes: int = 10
 ) -> list[Alert]:
-    """Detect the first success after a threshold of recent failures per principal.
+    """Correlate failures and success only within principal/provider/context.
 
-    A successful event closes the current failure sequence, preventing repeated
-    success events from re-alerting on the same pre-authentication failures.
+    When source IP, device ID, or session ID is present, it participates in the
+    correlation key. Missing context is not treated as a wildcard.
     """
     if failure_threshold < 1:
         raise ValueError("failure_threshold must be positive")
     if window_minutes < 1:
         raise ValueError("window_minutes must be positive")
 
-    by_principal: dict[str, list[SecurityEvent]] = {}
+    groups: dict[tuple[str, str, tuple[str, str, str]], list[SecurityEvent]] = {}
     for event in events:
         if event.event_type == "authentication":
-            by_principal.setdefault(event.principal, []).append(event)
+            key = (event.principal, event.source, _auth_context(event))
+            groups.setdefault(key, []).append(event)
 
     alerts: list[Alert] = []
     window = timedelta(minutes=window_minutes)
-    for principal, principal_events in sorted(by_principal.items()):
+    for (principal, provider, context), principal_events in sorted(groups.items()):
         recent_failures: deque[SecurityEvent] = deque()
         for event in _ordered(principal_events):
             while recent_failures and event.timestamp - recent_failures[0].timestamp > window:
@@ -131,24 +131,33 @@ def detect_failure_then_success(
             if len(recent_failures) >= failure_threshold:
                 evidence = list(recent_failures) + [event]
                 ids = tuple(item.event_id for item in evidence)
+                context_labels = [
+                    label for label, value in zip(("source IP", "device", "session"), context) if value
+                ]
+                confidence = "high" if context_labels else "medium"
+                context_note = (
+                    " Correlated context: " + ", ".join(context_labels) + "."
+                    if context_labels else
+                    " No source IP, device, or session identifier was available; corroborate independently."
+                )
                 alerts.append(Alert(
-                    alert_id=f"AUTH-SEQUENCE-{principal}-{event.event_id}",
+                    alert_id=f"AUTH-SEQUENCE-{event.event_id}",
                     rule_id="AUTH-002",
                     title="Successful sign-in after repeated failures",
-                    severity="critical",
-                    confidence="high",
+                    severity="high" if confidence == "medium" else "critical",
+                    confidence=confidence,
                     principal=principal,
                     event_ids=ids,
                     rationale=(
-                        f"A successful authentication for {principal} followed "
-                        f"{len(recent_failures)} failed attempts within {window_minutes} minutes. "
-                        "Validate user intent, MFA, source IP/device, and session activity."
+                        f"A successful authentication for {principal} via {provider} followed "
+                        f"{len(recent_failures)} failed attempts within {window_minutes} minutes."
+                        f"{context_note} Validate user intent, MFA, source/device, and session activity."
                     ),
                     first_seen=evidence[0].timestamp.isoformat(),
                     last_seen=event.timestamp.isoformat(),
                 ))
             recent_failures.clear()
-    return alerts
+    return sorted(alerts, key=lambda alert: (alert.first_seen, alert.alert_id))
 
 
 def detect_privileged_role_assignment(events: Iterable[SecurityEvent]) -> list[Alert]:
