@@ -26,7 +26,7 @@ Transactional SQLite persistence / JSON output
 - `events.py`: validates the normalized event contract, normalizes timestamps to UTC, and recursively freezes nested attributes.
 - `detections.py`: deterministic detection functions. Authentication sequence correlation is scoped by principal, provider and available source IP/device/session context. Missing context is not treated as a wildcard.
 - `incident.py`: constrained case state machine and SHA-256 evidence chain.
-- `store.py`: versioned SQLite schema, transaction boundaries, foreign keys and conflict-aware idempotent persistence.
+- `store.py`: versioned SQLite schema, transaction boundaries, foreign keys, conflict-aware idempotent persistence and persisted evidence-chain verification.
 - `cli.py`: local operator interface; database persistence is opt-in.
 
 ## Persistence model
@@ -35,7 +35,7 @@ Events and alerts use stable source/rule identifiers as primary keys. Replaying 
 
 SQLite is appropriate for a single-user local tool and reproducible lab. It is not a substitute for a managed multi-writer database, access-controlled evidence repository, backup policy or disaster-recovery design.
 
-## Trust boundaries and assumptions
+Run `python -m secops.cli verify --database ./state/secops.db` to recompute persisted evidence hashes and chain links after storage. The verifier detects payload edits and broken sequence links; it cannot prevent an actor with database write access from rewriting the complete database and recomputing the hashes.\n\n## Trust boundaries and assumptions
 
 1. Input events are untrusted. Parsing and schema validation occur before detection.
 2. Frozen event attributes prevent accidental in-process mutation after parsing; they do not authenticate the source.
