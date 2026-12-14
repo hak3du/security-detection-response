@@ -39,6 +39,6 @@ def test_load_jsonl_rejects_duplicate_event_ids(tmp_path):
         '"event_type":"authentication","source":"test","principal":"user",'
         '"outcome":"success","resource":"app","attributes":{}}'
     )
-    path.write_text(record + "\\n" + record + "\\n", encoding="utf-8")
+    path.write_text(record + "\n" + record + "\n", encoding="utf-8")
     with pytest.raises(ValueError, match="Duplicate event_id"):
         load_jsonl(path)
