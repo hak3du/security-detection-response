@@ -43,3 +43,9 @@ def test_evaluator_counts_false_positive_and_false_negative():
     result = evaluate_scenarios([{"scenario_id": "unlabelled-burst", "events": events, "expected_rule_ids": []}])
     assert result["per_rule"]["AUTH-001"]["false_positives"] == 1
     assert result["per_rule"]["AUTH-001"]["precision"] == 0.0
+
+    missed = evaluate_scenarios([{
+        "scenario_id": "missed-burst", "events": events, "expected_rule_ids": ["AUTH-001"]
+    }])
+    assert missed["per_rule"]["AUTH-001"]["false_negatives"] == 1
+    assert missed["per_rule"]["AUTH-001"]["recall"] == 0.0
