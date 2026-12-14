@@ -68,3 +68,13 @@ def test_store_enables_foreign_keys_and_rejects_future_schema(tmp_path):
     connection.close()
     with pytest.raises(ValueError, match="newer than supported"):
         SQLiteStore(path)
+
+
+def test_store_refuses_case_with_tampered_evidence(tmp_path):
+    from dataclasses import replace
+    events, alerts, case = _run()
+    case.ledger.entries[0] = replace(case.ledger.entries[0], note="modified after hashing")
+    with SQLiteStore(tmp_path / "secops.db") as store:
+        with pytest.raises(ValueError, match="invalid evidence chain"):
+            store.persist_run(events, alerts, case)
+        assert store.counts() == {"events": 0, "alerts": 0, "cases": 0, "evidence": 0}
