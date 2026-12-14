@@ -73,3 +73,26 @@ def test_events_from_mappings_rejects_duplicate_ids():
     record = _record()
     with pytest.raises(ValueError, match="Duplicate event_id"):
         events_from_mappings([record, record])
+
+
+def test_direct_event_construction_also_freezes_nested_attributes():
+    event = SecurityEvent(
+        event_id="direct", timestamp=__import__("datetime").datetime.now(
+            __import__("datetime").timezone.utc
+        ),
+        event_type="authentication", source="test", principal="user",
+        outcome="SUCCESS", resource="app", attributes={"nested": {"items": ["one"]}},
+    )
+    assert event.outcome == "success"
+    with pytest.raises(TypeError):
+        event.attributes["nested"]["other"] = "value"
+
+
+def test_direct_event_construction_rejects_naive_timestamp():
+    from datetime import datetime
+    with pytest.raises(ValueError, match="timezone"):
+        SecurityEvent(
+            event_id="direct", timestamp=datetime(2026, 12, 14),
+            event_type="authentication", source="test", principal="user",
+            outcome="success", resource="app", attributes={},
+        )
