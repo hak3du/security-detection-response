@@ -99,3 +99,30 @@ def test_failure_success_sequence_expires_outside_window():
     events = [make_event(f"f{i}", i, "failure") for i in range(3)]
     events.append(make_event("late-success", 14, "success"))
     assert detect_failure_then_success(events) == []
+
+
+def test_failure_success_correlation_separates_different_source_ips():
+    events = [
+        make_event("f1", 0, "failure", attributes={"source_ip": "192.0.2.10"}),
+        make_event("f2", 1, "failure", attributes={"source_ip": "192.0.2.10"}),
+        make_event("f3", 2, "failure", attributes={"source_ip": "192.0.2.20"}),
+        make_event("ok", 3, "success", attributes={"source_ip": "192.0.2.20"}),
+    ]
+    assert detect_failure_then_success(events) == []
+
+
+def test_failure_success_confidence_reflects_available_context():
+    events = [
+        make_event(f"f{i}", i, "failure", attributes={"device_id": "device-7"})
+        for i in range(3)
+    ]
+    events.append(make_event("ok", 4, "success", attributes={"device_id": "device-7"}))
+    alert = detect_failure_then_success(events)[0]
+    assert alert.confidence == "high"
+    assert "device" in alert.rationale
+
+    no_context = [make_event(f"n{i}", i, "failure") for i in range(3)]
+    no_context.append(make_event("nok", 4, "success"))
+    alert_without_context = detect_failure_then_success(no_context)[0]
+    assert alert_without_context.confidence == "medium"
+    assert alert_without_context.severity == "high"
