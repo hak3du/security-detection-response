@@ -81,9 +81,7 @@ def test_build_investigation_case_links_alerts_and_source_events():
 
 def test_build_investigation_case_rejects_missing_source_event():
     from secops.detections import Alert
-    from secops.events import SecurityEvent
     from secops.incident import build_investigation_case
-    from datetime import datetime, timezone
 
     alert = Alert("A-1", "AUTH-001", "Test", "high", "medium", "user", ("missing",), "reason",
                   "2026-12-14T10:00:00+00:00", "2026-12-14T10:00:00+00:00")
