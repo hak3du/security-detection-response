@@ -22,12 +22,19 @@ class SecurityEvent:
 
     @classmethod
     def from_mapping(cls, raw: dict[str, Any]) -> "SecurityEvent":
+        if not isinstance(raw, dict):
+            raise ValueError("Event record must be an object")
         required = ("event_id", "timestamp", "event_type", "source", "principal", "outcome", "resource")
-        missing = [key for key in required if not raw.get(key)]
+        missing = [key for key in required if key not in raw or raw[key] is None or raw[key] == ""]
         if missing:
             raise ValueError(f"Missing required event fields: {', '.join(missing)}")
+        for key in ("event_id", "timestamp", "event_type", "source", "principal", "outcome", "resource"):
+            if not isinstance(raw[key], str):
+                raise ValueError(f"Event field {key} must be a string")
+        if not raw["event_id"].strip():
+            raise ValueError("Event field event_id must not be blank")
 
-        timestamp_text = str(raw["timestamp"])
+        timestamp_text = raw["timestamp"]
         try:
             timestamp = datetime.fromisoformat(timestamp_text.replace("Z", "+00:00"))
         except ValueError as exc:
@@ -73,5 +80,8 @@ def load_jsonl(path: str | Path) -> list[SecurityEvent]:
 
 
 def events_from_mappings(rows: Iterable[dict[str, Any]]) -> list[SecurityEvent]:
-    return sorted((SecurityEvent.from_mapping(row) for row in rows),
-                  key=lambda event: (event.timestamp, event.event_id))
+    events = [SecurityEvent.from_mapping(row) for row in rows]
+    identifiers = [event.event_id for event in events]
+    if len(identifiers) != len(set(identifiers)):
+        raise ValueError("Duplicate event_id in event mappings")
+    return sorted(events, key=lambda event: (event.timestamp, event.event_id))
