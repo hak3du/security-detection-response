@@ -30,3 +30,15 @@ def test_event_rejects_non_object_attributes():
     }
     with pytest.raises(ValueError, match="JSON object"):
         SecurityEvent.from_mapping(raw)
+
+
+def test_load_jsonl_rejects_duplicate_event_ids(tmp_path):
+    path = tmp_path / "duplicate.jsonl"
+    record = (
+        '{"event_id":"same","timestamp":"2026-12-14T08:00:00Z",'
+        '"event_type":"authentication","source":"test","principal":"user",'
+        '"outcome":"success","resource":"app","attributes":{}}'
+    )
+    path.write_text(record + "\\n" + record + "\\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="Duplicate event_id"):
+        load_jsonl(path)
