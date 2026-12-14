@@ -78,3 +78,26 @@ def test_store_refuses_case_with_tampered_evidence(tmp_path):
         with pytest.raises(ValueError, match="invalid evidence chain"):
             store.persist_run(events, alerts, case)
         assert store.counts() == {"events": 0, "alerts": 0, "cases": 0, "evidence": 0}
+
+
+def test_persisted_evidence_verification_detects_database_tampering(tmp_path):
+    import json
+    events, alerts, case = _run()
+    with SQLiteStore(tmp_path / "secops.db") as store:
+        store.persist_run(events, alerts, case)
+        clean = store.verify_integrity()
+        assert clean["valid"] is True
+        assert clean["cases_checked"] == 1
+        assert clean["entries_checked"] == len(case.ledger.entries)
+
+        row = store.connection.execute(
+            "SELECT case_id, sequence, payload FROM evidence ORDER BY sequence LIMIT 1"
+        ).fetchone()
+        payload = json.loads(row["payload"])
+        payload["note"] = "modified directly in the database"
+        store.connection.execute(
+            "UPDATE evidence SET payload = ? WHERE case_id = ? AND sequence = ?",
+            (json.dumps(payload), row["case_id"], row["sequence"]),
+        )
+        assert store.verify_integrity()["valid"] is False
+        assert store.verify_integrity()["invalid_cases"] == [case.case_id]
