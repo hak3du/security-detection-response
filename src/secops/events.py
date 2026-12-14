@@ -54,6 +54,7 @@ class SecurityEvent:
 def load_jsonl(path: str | Path) -> list[SecurityEvent]:
     """Load JSON Lines events, rejecting malformed records with line context."""
     events: list[SecurityEvent] = []
+    seen_event_ids: set[str] = set()
     for line_number, line in enumerate(Path(path).read_text(encoding="utf-8").splitlines(), 1):
         if not line.strip() or line.lstrip().startswith("#"):
             continue
@@ -61,7 +62,11 @@ def load_jsonl(path: str | Path) -> list[SecurityEvent]:
             raw = json.loads(line)
             if not isinstance(raw, dict):
                 raise ValueError("Each JSONL record must be an object")
-            events.append(SecurityEvent.from_mapping(raw))
+            event = SecurityEvent.from_mapping(raw)
+            if event.event_id in seen_event_ids:
+                raise ValueError(f"Duplicate event_id: {event.event_id}")
+            seen_event_ids.add(event.event_id)
+            events.append(event)
         except (json.JSONDecodeError, ValueError) as exc:
             raise ValueError(f"{path}:{line_number}: {exc}") from exc
     return sorted(events, key=lambda event: (event.timestamp, event.event_id))
