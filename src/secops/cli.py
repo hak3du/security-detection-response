@@ -1,5 +1,4 @@
 """Command-line interface for local detection runs."""
-
 from __future__ import annotations
 
 import argparse
@@ -11,6 +10,7 @@ from .detections import run_detections
 from .evaluation import evaluate_scenarios
 from .events import load_jsonl
 from .incident import build_investigation_case
+from .store import SQLiteStore
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -19,10 +19,12 @@ def build_parser() -> argparse.ArgumentParser:
     detect = subparsers.add_parser("detect", help="run deterministic detections over a JSONL file")
     detect.add_argument("event_file", help="path to a JSONL event fixture")
     detect.add_argument("--output", choices=("json", "pretty"), default="pretty")
+    detect.add_argument("--database", help="optional SQLite path for durable event and alert records")
     evaluate = subparsers.add_parser("evaluate", help="score detections against labelled JSON scenarios")
     evaluate.add_argument("scenario_file", help="path to a scenario JSON file")
     investigate = subparsers.add_parser("investigate", help="create a local evidence-linked case from detected alerts")
     investigate.add_argument("event_file", help="path to a JSONL event fixture")
+    investigate.add_argument("--database", help="optional SQLite path for durable event, alert and case records")
     return parser
 
 
@@ -35,14 +37,27 @@ def main(argv: list[str] | None = None) -> int:
                 raise ValueError("scenario file root must be a JSON array")
             print(json.dumps(evaluate_scenarios(scenarios), indent=2))
             return 0
+
         events = load_jsonl(args.event_file)
         alerts = run_detections(events)
-        if args.command == "investigate":
-            if not alerts:
-                print(json.dumps({"case_created": False, "reason": "no alerts", "events_processed": len(events)}, indent=2))
-                return 0
+        case = None
+        if args.command == "investigate" and alerts:
             case = build_investigation_case(alerts, events)
-            print(json.dumps(case.to_dict(), indent=2))
+
+        if args.database:
+            with SQLiteStore(args.database) as store:
+                store.persist_run(events, alerts, case)
+
+        if args.command == "investigate":
+            if case is None:
+                print(json.dumps({
+                    "case_created": False, "reason": "no alerts", "events_processed": len(events),
+                    "database": args.database,
+                }, indent=2))
+                return 0
+            payload = case.to_dict()
+            payload["database"] = args.database
+            print(json.dumps(payload, indent=2))
             return 0
     except (OSError, ValueError) as exc:
         print(f"secops: {exc}", file=sys.stderr)
