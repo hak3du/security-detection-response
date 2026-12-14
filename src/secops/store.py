@@ -1,0 +1,158 @@
+"""Transactional SQLite persistence for local detection runs."""
+from __future__ import annotations
+
+import json
+import sqlite3
+from pathlib import Path
+from typing import Any, Iterable
+
+from .detections import Alert
+from .events import SecurityEvent, thaw_json
+from .incident import IncidentCase
+
+
+_SCHEMA_VERSION = 1
+
+
+def _canonical(value: Any) -> str:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
+
+def _event_payload(event: SecurityEvent) -> dict[str, Any]:
+    return {
+        "event_id": event.event_id,
+        "timestamp": event.timestamp.isoformat(),
+        "event_type": event.event_type,
+        "source": event.source,
+        "principal": event.principal,
+        "outcome": event.outcome,
+        "resource": event.resource,
+        "attributes": thaw_json(event.attributes),
+    }
+
+
+class SQLiteStore:
+    """Single-user local store; each persist_run call is an atomic transaction."""
+
+    def __init__(self, path: str | Path):
+        self.path = Path(path)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.connection = sqlite3.connect(self.path, timeout=10.0)
+        self.connection.row_factory = sqlite3.Row
+        self.connection.execute("PRAGMA foreign_keys = ON")
+        self.connection.execute("PRAGMA busy_timeout = 10000")
+        self._initialize()
+
+    def _initialize(self) -> None:
+        version = self.connection.execute("PRAGMA user_version").fetchone()[0]
+        if version > _SCHEMA_VERSION:
+            raise ValueError(
+                f"Database schema version {version} is newer than supported {_SCHEMA_VERSION}"
+            )
+        if version == 0:
+            with self.connection:
+                self.connection.executescript("""
+                    CREATE TABLE IF NOT EXISTS events (
+                        event_id TEXT PRIMARY KEY,
+                        payload TEXT NOT NULL,
+                        recorded_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                    );
+                    CREATE TABLE IF NOT EXISTS alerts (
+                        alert_id TEXT PRIMARY KEY,
+                        rule_id TEXT NOT NULL,
+                        payload TEXT NOT NULL,
+                        recorded_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                    );
+                    CREATE TABLE IF NOT EXISTS cases (
+                        case_id TEXT PRIMARY KEY,
+                        payload TEXT NOT NULL,
+                        recorded_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                    );
+                    CREATE TABLE IF NOT EXISTS evidence (
+                        case_id TEXT NOT NULL REFERENCES cases(case_id) ON DELETE RESTRICT,
+                        sequence INTEGER NOT NULL,
+                        entry_hash TEXT NOT NULL,
+                        payload TEXT NOT NULL,
+                        PRIMARY KEY (case_id, sequence),
+                        UNIQUE (case_id, entry_hash)
+                    );
+                    CREATE INDEX IF NOT EXISTS idx_alerts_rule_id ON alerts(rule_id);
+                    PRAGMA user_version = 1;
+                """)
+
+    def persist_run(
+        self,
+        events: Iterable[SecurityEvent],
+        alerts: Iterable[Alert],
+        case: IncidentCase | None = None,
+    ) -> None:
+        """Atomically persist a run; identical IDs/content are idempotent."""
+        event_rows = [(_event_payload(item)["event_id"], _canonical(_event_payload(item))) for item in events]
+        alert_rows = [(item.alert_id, item.rule_id, _canonical(item.to_dict())) for item in alerts]
+        case_payload = _canonical(case.to_dict()) if case is not None else None
+        evidence_rows = (
+            [(entry.sequence, entry.entry_hash, _canonical({
+                "sequence": entry.sequence, "recorded_at": entry.recorded_at,
+                "evidence_type": entry.evidence_type, "reference": entry.reference,
+                "note": entry.note, "previous_hash": entry.previous_hash,
+                "entry_hash": entry.entry_hash,
+            })) for entry in case.ledger.entries]
+            if case is not None else []
+        )
+
+        with self.connection:
+            for event_id, payload in event_rows:
+                self._insert_immutable("events", "event_id", event_id, payload)
+            for alert_id, rule_id, payload in alert_rows:
+                existing = self.connection.execute(
+                    "SELECT rule_id, payload FROM alerts WHERE alert_id = ?", (alert_id,)
+                ).fetchone()
+                if existing is None:
+                    self.connection.execute(
+                        "INSERT INTO alerts(alert_id, rule_id, payload) VALUES (?, ?, ?)",
+                        (alert_id, rule_id, payload),
+                    )
+                elif existing["rule_id"] != rule_id or existing["payload"] != payload:
+                    raise ValueError(f"conflicting alert_id already stored: {alert_id}")
+            if case is not None:
+                self._insert_immutable("cases", "case_id", case.case_id, case_payload)
+                for sequence, entry_hash, payload in evidence_rows:
+                    existing = self.connection.execute(
+                        "SELECT payload FROM evidence WHERE case_id = ? AND sequence = ?",
+                        (case.case_id, sequence),
+                    ).fetchone()
+                    if existing is None:
+                        self.connection.execute(
+                            "INSERT INTO evidence(case_id, sequence, entry_hash, payload) VALUES (?, ?, ?, ?)",
+                            (case.case_id, sequence, entry_hash, payload),
+                        )
+                    elif existing["payload"] != payload:
+                        raise ValueError(
+                            f"conflicting evidence for case {case.case_id} sequence {sequence}"
+                        )
+
+    def _insert_immutable(self, table: str, key_column: str, key: str, payload: str) -> None:
+        existing = self.connection.execute(
+            f"SELECT payload FROM {table} WHERE {key_column} = ?", (key,)
+        ).fetchone()
+        if existing is None:
+            self.connection.execute(
+                f"INSERT INTO {table}({key_column}, payload) VALUES (?, ?)", (key, payload)
+            )
+        elif existing["payload"] != payload:
+            raise ValueError(f"conflicting {key_column} already stored: {key}")
+
+    def counts(self) -> dict[str, int]:
+        return {
+            table: self.connection.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+            for table in ("events", "alerts", "cases", "evidence")
+        }
+
+    def close(self) -> None:
+        self.connection.close()
+
+    def __enter__(self) -> "SQLiteStore":
+        return self
+
+    def __exit__(self, exc_type: Any, exc: Any, traceback: Any) -> None:
+        self.close()
