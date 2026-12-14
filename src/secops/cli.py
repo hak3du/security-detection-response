@@ -7,9 +7,8 @@ import json
 import sys
 from pathlib import Path
 
-from .evaluation import evaluate_scenarios
-
 from .detections import run_detections
+from .evaluation import evaluate_scenarios
 from .events import load_jsonl
 
 
