@@ -95,3 +95,60 @@ def test_direct_event_construction_rejects_naive_timestamp():
             event_type="authentication", source="test", principal="user",
             outcome="success", resource="app", attributes={},
         )
+
+
+def test_jsonl_rejects_duplicate_object_keys(tmp_path):
+    path = tmp_path / "duplicate-key.jsonl"
+    path.write_text(
+        '{"event_id":"first","event_id":"second"}\\n',
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="Duplicate JSON object key"):
+        load_jsonl(path)
+
+
+def test_jsonl_rejects_oversized_record(tmp_path):
+    from secops.events import MAX_JSONL_LINE_BYTES
+
+    path = tmp_path / "oversized.jsonl"
+    path.write_text(" " * (MAX_JSONL_LINE_BYTES + 1), encoding="utf-8")
+    with pytest.raises(ValueError, match="exceeds"):
+        load_jsonl(path)
+
+
+def test_event_rejects_oversized_attribute_payload():
+    from secops.events import MAX_ATTRIBUTE_BYTES
+
+    raw = _record()
+    raw["attributes"] = {"payload": "x" * MAX_ATTRIBUTE_BYTES}
+    with pytest.raises(ValueError, match="exceed"):
+        SecurityEvent.from_mapping(raw)
+
+
+def test_event_rejects_excessive_attribute_nesting():
+    raw = _record()
+    value = "leaf"
+    for _ in range(10):
+        value = {"nested": value}
+    raw["attributes"] = value
+    with pytest.raises(ValueError, match="nesting depth"):
+        SecurityEvent.from_mapping(raw)
+
+
+def test_event_rejects_control_characters_in_fields():
+    raw = _record()
+    raw["principal"] = "alice\\nforged-entry"
+    with pytest.raises(ValueError, match="control characters"):
+        SecurityEvent.from_mapping(raw)
+
+
+def test_event_rejects_non_finite_json_numbers(tmp_path):
+    path = tmp_path / "non-finite.jsonl"
+    path.write_text(
+        '{"event_id":"e1","timestamp":"2026-12-14T08:00:00Z",'
+        '"event_type":"authentication","source":"test","principal":"user",'
+        '"outcome":"success","resource":"app","attributes":{"score":NaN}}\\n',
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="Non-finite JSON number"):
+        load_jsonl(path)
