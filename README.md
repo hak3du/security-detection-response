@@ -13,7 +13,7 @@ A locally executable security-operations engineering tool for validating normali
 - Alert rationale, confidence, severity and source-event references.
 - Incident state machine and SHA-256 chained evidence ledger.
 - Optional SQLite persistence for events, alerts, cases and evidence records.
-- Transactional writes, foreign-key constraints, schema versioning and idempotent event/alert ingestion.
+- Transactional writes, foreign-key constraints, schema versioning, idempotent event/alert ingestion and persisted evidence-chain verification.
 - Scenario-based precision, recall and F1 evaluation against the bundled synthetic fixture set.
 
 ## Quick start
@@ -35,6 +35,7 @@ python -m secops.cli investigate data/events/authentication.jsonl
 
 ```bash
 python -m secops.cli investigate data/events/authentication.jsonl --database ./state/secops.db
+python -m secops.cli verify --database ./state/secops.db
 python -m secops.cli detect data/events/authentication.jsonl --database ./state/secops.db --output json
 ```
 
