@@ -5,6 +5,9 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from pathlib import Path
+
+from .evaluation import evaluate_scenarios
 
 from .detections import run_detections
 from .events import load_jsonl
@@ -16,12 +19,20 @@ def build_parser() -> argparse.ArgumentParser:
     detect = subparsers.add_parser("detect", help="run deterministic detections over a JSONL file")
     detect.add_argument("event_file", help="path to a JSONL event fixture")
     detect.add_argument("--output", choices=("json", "pretty"), default="pretty")
+    evaluate = subparsers.add_parser("evaluate", help="score detections against labelled JSON scenarios")
+    evaluate.add_argument("scenario_file", help="path to a scenario JSON file")
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
+        if args.command == "evaluate":
+            scenarios = json.loads(Path(args.scenario_file).read_text(encoding="utf-8"))
+            if not isinstance(scenarios, list):
+                raise ValueError("scenario file root must be a JSON array")
+            print(json.dumps(evaluate_scenarios(scenarios), indent=2))
+            return 0
         events = load_jsonl(args.event_file)
         alerts = run_detections(events)
     except (OSError, ValueError) as exc:
