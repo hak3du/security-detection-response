@@ -53,3 +53,13 @@ def test_cli_persists_investigation_to_sqlite(tmp_path, capsys):
         assert connection.execute("SELECT COUNT(*) FROM events").fetchone()[0] == 9
         assert connection.execute("SELECT COUNT(*) FROM alerts").fetchone()[0] >= 1
         assert connection.execute("SELECT COUNT(*) FROM cases").fetchone()[0] == 1
+
+
+def test_cli_verifies_persisted_evidence(tmp_path, capsys):
+    database = tmp_path / "state" / "secops.db"
+    assert main(["investigate", str(FIXTURE), "--database", str(database)]) == 0
+    capsys.readouterr()
+    assert main(["verify", "--database", str(database)]) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["valid"] is True
+    assert result["cases_checked"] == 1
