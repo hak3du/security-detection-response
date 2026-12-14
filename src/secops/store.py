@@ -39,9 +39,14 @@ class SQLiteStore:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.connection = sqlite3.connect(self.path, timeout=10.0)
         self.connection.row_factory = sqlite3.Row
-        self.connection.execute("PRAGMA foreign_keys = ON")
-        self.connection.execute("PRAGMA busy_timeout = 10000")
-        self._initialize()
+        try:
+            self.connection.execute("PRAGMA foreign_keys = ON")
+            self.connection.execute("PRAGMA busy_timeout = 10000")
+            self.connection.execute("PRAGMA synchronous = FULL")
+            self._initialize()
+        except Exception:
+            self.connection.close()
+            raise
 
     def _initialize(self) -> None:
         version = self.connection.execute("PRAGMA user_version").fetchone()[0]
@@ -50,35 +55,37 @@ class SQLiteStore:
                 f"Database schema version {version} is newer than supported {_SCHEMA_VERSION}"
             )
         if version == 0:
+            statements = (
+                """CREATE TABLE IF NOT EXISTS events (
+                    event_id TEXT PRIMARY KEY,
+                    payload TEXT NOT NULL,
+                    recorded_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                )""",
+                """CREATE TABLE IF NOT EXISTS alerts (
+                    alert_id TEXT PRIMARY KEY,
+                    rule_id TEXT NOT NULL,
+                    payload TEXT NOT NULL,
+                    recorded_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                )""",
+                """CREATE TABLE IF NOT EXISTS cases (
+                    case_id TEXT PRIMARY KEY,
+                    payload TEXT NOT NULL,
+                    recorded_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                )""",
+                """CREATE TABLE IF NOT EXISTS evidence (
+                    case_id TEXT NOT NULL REFERENCES cases(case_id) ON DELETE RESTRICT,
+                    sequence INTEGER NOT NULL,
+                    entry_hash TEXT NOT NULL,
+                    payload TEXT NOT NULL,
+                    PRIMARY KEY (case_id, sequence),
+                    UNIQUE (case_id, entry_hash)
+                )""",
+                "CREATE INDEX IF NOT EXISTS idx_alerts_rule_id ON alerts(rule_id)",
+            )
             with self.connection:
-                self.connection.executescript("""
-                    CREATE TABLE IF NOT EXISTS events (
-                        event_id TEXT PRIMARY KEY,
-                        payload TEXT NOT NULL,
-                        recorded_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-                    );
-                    CREATE TABLE IF NOT EXISTS alerts (
-                        alert_id TEXT PRIMARY KEY,
-                        rule_id TEXT NOT NULL,
-                        payload TEXT NOT NULL,
-                        recorded_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-                    );
-                    CREATE TABLE IF NOT EXISTS cases (
-                        case_id TEXT PRIMARY KEY,
-                        payload TEXT NOT NULL,
-                        recorded_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-                    );
-                    CREATE TABLE IF NOT EXISTS evidence (
-                        case_id TEXT NOT NULL REFERENCES cases(case_id) ON DELETE RESTRICT,
-                        sequence INTEGER NOT NULL,
-                        entry_hash TEXT NOT NULL,
-                        payload TEXT NOT NULL,
-                        PRIMARY KEY (case_id, sequence),
-                        UNIQUE (case_id, entry_hash)
-                    );
-                    CREATE INDEX IF NOT EXISTS idx_alerts_rule_id ON alerts(rule_id);
-                    PRAGMA user_version = 1;
-                """)
+                for statement in statements:
+                    self.connection.execute(statement)
+                self.connection.execute(f"PRAGMA user_version = {_SCHEMA_VERSION}")
 
     def persist_run(
         self,
@@ -87,8 +94,30 @@ class SQLiteStore:
         case: IncidentCase | None = None,
     ) -> None:
         """Atomically persist a run; identical IDs/content are idempotent."""
-        event_rows = [(_event_payload(item)["event_id"], _canonical(_event_payload(item))) for item in events]
-        alert_rows = [(item.alert_id, item.rule_id, _canonical(item.to_dict())) for item in alerts]
+        event_items = list(events)
+        alert_items = list(alerts)
+        event_payloads = [_event_payload(item) for item in event_items]
+        event_rows = [(item["event_id"], _canonical(item)) for item in event_payloads]
+        alert_rows = [(item.alert_id, item.rule_id, _canonical(item.to_dict())) for item in alert_items]
+
+        known_event_ids = {item.event_id for item in event_items}
+        known_alert_ids = {item.alert_id for item in alert_items}
+        for alert in alert_items:
+            missing = set(alert.event_ids) - known_event_ids
+            if missing:
+                raise ValueError(
+                    f"alert {alert.alert_id} references events absent from this run: "
+                    + ", ".join(sorted(missing))
+                )
+        if case is not None:
+            if not case.ledger.verify():
+                raise ValueError("refusing to persist case with invalid evidence chain")
+            missing_alerts = set(case.alert_ids) - known_alert_ids
+            if missing_alerts:
+                raise ValueError(
+                    "case references alerts absent from this run: " + ", ".join(sorted(missing_alerts))
+                )
+
         case_payload = _canonical(case.to_dict()) if case is not None else None
         evidence_rows = (
             [(entry.sequence, entry.entry_hash, _canonical({
@@ -129,9 +158,7 @@ class SQLiteStore:
                             (case.case_id, sequence, entry_hash, payload),
                         )
                 else:
-                    # Case IDs are derived from their alert set. Replays retain the
-                    # first persisted case and evidence timestamps rather than
-                    # overwriting the original observation with a regenerated ledger.
+                    # A replay retains the first persisted observation and its evidence timestamps.
                     prior = json.loads(existing_case["payload"])
                     if (
                         prior.get("case_id") != case.case_id
