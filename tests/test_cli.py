@@ -41,3 +41,15 @@ def test_cli_creates_evidence_linked_investigation_case(capsys):
     assert payload["case_id"].startswith("INC-")
     assert payload["evidence_integrity_verified"] is True
     assert payload["alert_ids"]
+
+
+def test_cli_persists_investigation_to_sqlite(tmp_path, capsys):
+    database = tmp_path / "state" / "secops.db"
+    assert main(["investigate", str(FIXTURE), "--database", str(database)]) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["database"] == str(database)
+    import sqlite3
+    with sqlite3.connect(database) as connection:
+        assert connection.execute("SELECT COUNT(*) FROM events").fetchone()[0] == 9
+        assert connection.execute("SELECT COUNT(*) FROM alerts").fetchone()[0] >= 1
+        assert connection.execute("SELECT COUNT(*) FROM cases").fetchone()[0] == 1
