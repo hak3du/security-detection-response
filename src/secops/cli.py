@@ -10,6 +10,7 @@ from pathlib import Path
 from .detections import run_detections
 from .evaluation import evaluate_scenarios
 from .events import load_jsonl
+from .incident import build_investigation_case
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -20,6 +21,8 @@ def build_parser() -> argparse.ArgumentParser:
     detect.add_argument("--output", choices=("json", "pretty"), default="pretty")
     evaluate = subparsers.add_parser("evaluate", help="score detections against labelled JSON scenarios")
     evaluate.add_argument("scenario_file", help="path to a scenario JSON file")
+    investigate = subparsers.add_parser("investigate", help="create a local evidence-linked case from detected alerts")
+    investigate.add_argument("event_file", help="path to a JSONL event fixture")
     return parser
 
 
@@ -34,6 +37,13 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         events = load_jsonl(args.event_file)
         alerts = run_detections(events)
+        if args.command == "investigate":
+            if not alerts:
+                print(json.dumps({"case_created": False, "reason": "no alerts", "events_processed": len(events)}, indent=2))
+                return 0
+            case = build_investigation_case(alerts, events)
+            print(json.dumps(case.to_dict(), indent=2))
+            return 0
     except (OSError, ValueError) as exc:
         print(f"secops: {exc}", file=sys.stderr)
         return 2
