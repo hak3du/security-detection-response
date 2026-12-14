@@ -33,3 +33,11 @@ def test_cli_evaluates_labelled_scenarios(capsys):
     assert main(["evaluate", str(scenario_file)]) == 0
     result = json.loads(capsys.readouterr().out)
     assert result["aggregate"]["matched_scenarios"] == result["aggregate"]["scenarios"]
+
+
+def test_cli_creates_evidence_linked_investigation_case(capsys):
+    assert main(["investigate", str(FIXTURE)]) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["case_id"].startswith("INC-")
+    assert payload["evidence_integrity_verified"] is True
+    assert payload["alert_ids"]
