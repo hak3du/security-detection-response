@@ -53,3 +53,39 @@ def test_closed_case_cannot_be_reopened():
 def test_case_rejects_duplicate_alert_ids():
     with pytest.raises(ValueError, match="unique"):
         IncidentCase(case_id="INC-003", title="Test", severity="medium", alert_ids=["A", "A"])
+
+
+def test_case_serializes_integrity_verified_evidence():
+    case = IncidentCase(case_id="INC-004", title="Evidence test", severity="medium")
+    case.ledger.append(evidence_type="alert", reference="A-1", note="Alert evidence", recorded_at=FIXED_TIME)
+    payload = case.to_dict()
+    assert payload["evidence_integrity_verified"] is True
+    assert payload["evidence"][0]["reference"] == "A-1"
+
+
+def test_build_investigation_case_links_alerts_and_source_events():
+    from secops.detections import detect_authentication_bursts
+    from secops.events import load_jsonl
+    from secops.incident import build_investigation_case
+    from pathlib import Path
+
+    fixture = Path(__file__).parents[1] / "data/events/authentication.jsonl"
+    events = load_jsonl(fixture)
+    alerts = detect_authentication_bursts(events)
+    case = build_investigation_case(alerts, events)
+    assert case.status is CaseStatus.OPEN
+    assert case.alert_ids == [alerts[0].alert_id]
+    assert case.ledger.verify()
+    assert {entry.evidence_type for entry in case.ledger.entries} == {"alert", "event_reference"}
+
+
+def test_build_investigation_case_rejects_missing_source_event():
+    from secops.detections import Alert
+    from secops.events import SecurityEvent
+    from secops.incident import build_investigation_case
+    from datetime import datetime, timezone
+
+    alert = Alert("A-1", "AUTH-001", "Test", "high", "medium", "user", ("missing",), "reason",
+                  "2026-12-14T10:00:00+00:00", "2026-12-14T10:00:00+00:00")
+    with pytest.raises(ValueError, match="missing event_id"):
+        build_investigation_case([alert], [])
