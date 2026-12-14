@@ -11,7 +11,7 @@ FIXTURE = Path(__file__).parents[1] / "data/evaluation/scenarios.json"
 
 def test_reference_scenarios_have_perfect_fixture_metrics():
     result = evaluate_scenarios(json.loads(FIXTURE.read_text(encoding="utf-8")))
-    assert result["aggregate"]["scenarios"] == 3
+    assert result["aggregate"]["scenarios"] == 9
     assert result["aggregate"]["matched_scenarios"] == 3
     assert result["aggregate"]["precision"] == 1.0
     assert result["aggregate"]["recall"] == 1.0
