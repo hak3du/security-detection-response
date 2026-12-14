@@ -11,9 +11,9 @@ from typing import Any, Iterable, Mapping
 
 def _freeze(value: Any) -> Any:
     """Recursively freeze parsed JSON so frozen events are actually immutable."""
-    if isinstance(value, dict):
+    if isinstance(value, Mapping):
         return MappingProxyType({key: _freeze(item) for key, item in value.items()})
-    if isinstance(value, list):
+    if isinstance(value, (list, tuple)):
         return tuple(_freeze(item) for item in value)
     return value
 
@@ -37,6 +37,32 @@ class SecurityEvent:
     outcome: str
     resource: str
     attributes: Mapping[str, Any]
+
+    def __post_init__(self) -> None:
+        """Enforce the event contract even when callers bypass from_mapping."""
+        for field_name in (
+            "event_id", "event_type", "source", "principal", "outcome", "resource"
+        ):
+            value = getattr(self, field_name)
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"Event field {field_name} must be a non-empty string")
+            object.__setattr__(self, field_name, value.strip())
+
+        if not isinstance(self.timestamp, datetime):
+            raise ValueError("Event timestamp must be a datetime")
+        if self.timestamp.tzinfo is None or self.timestamp.utcoffset() is None:
+            raise ValueError("Event timestamp must include a timezone")
+        object.__setattr__(self, "timestamp", self.timestamp.astimezone(timezone.utc))
+        object.__setattr__(self, "outcome", self.outcome.lower())
+
+        if not isinstance(self.attributes, Mapping):
+            raise ValueError("Event attributes must be a JSON object")
+        attributes = thaw_json(self.attributes)
+        try:
+            json.dumps(attributes)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("Event attributes must contain JSON-compatible values") from exc
+        object.__setattr__(self, "attributes", _freeze(attributes))
 
     @classmethod
     def from_mapping(cls, raw: dict[str, Any]) -> "SecurityEvent":
