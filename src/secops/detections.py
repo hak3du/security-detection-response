@@ -63,16 +63,18 @@ def detect_authentication_bursts(
     for principal, principal_events in sorted(by_principal.items()):
         ordered = _ordered(principal_events)
         left = 0
-        best: list[SecurityEvent] = []
+        best_left = best_right = 0
+        best_size = 0
         for right, event in enumerate(ordered):
             while event.timestamp - ordered[left].timestamp > window:
                 left += 1
-            candidate = ordered[left:right + 1]
-            if len(candidate) > len(best):
-                best = candidate
-        if len(best) < threshold:
+            candidate_size = right - left + 1
+            if candidate_size > best_size:
+                best_left, best_right, best_size = left, right + 1, candidate_size
+        if best_size < threshold:
             continue
 
+        best = ordered[best_left:best_right]
         ids = tuple(event.event_id for event in best)
         alerts.append(Alert(
             alert_id=f"AUTH-BURST-{principal}-{ids[0]}-{ids[-1]}",
