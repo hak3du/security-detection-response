@@ -12,6 +12,7 @@ A locally executable security-operations engineering lab for event validation, e
 - Privileged-role assignment alerts with actor context.
 - Stable rule IDs, severity, confidence, rationale, and source event references.
 - Incident case state machine with explicit transition and closure controls.
+- End-to-end local investigation case generation from emitted alerts and source-event references.
 - SHA-256 chained evidence ledger with integrity verification.
 - Local CLI output in readable or JSON form.
 - Scenario-based evaluation with per-rule precision, recall, and F1.
@@ -30,6 +31,7 @@ pytest
 python -m secops.cli detect data/events/authentication.jsonl
 python -m secops.cli detect data/events/authentication.jsonl --output json
 python -m secops.cli evaluate data/evaluation/scenarios.json
+python -m secops.cli investigate data/events/authentication.jsonl
 ```
 
 ## Repository map
