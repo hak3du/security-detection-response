@@ -232,7 +232,7 @@ class SQLiteStore:
 
         return {
             "valid": not invalid,
-            "cases_checked": len(case_ids),
+            "cases_checked": len(case_rows),
             "entries_checked": entries_checked,
             "invalid_cases": invalid,
         }
