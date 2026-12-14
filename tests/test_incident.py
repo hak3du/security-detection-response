@@ -87,3 +87,20 @@ def test_build_investigation_case_rejects_missing_source_event():
                   "2026-12-14T10:00:00+00:00", "2026-12-14T10:00:00+00:00")
     with pytest.raises(ValueError, match="missing event_id"):
         build_investigation_case([alert], [])
+
+
+def test_case_rejects_invalid_alert_id_collection():
+    with pytest.raises(ValueError, match="list of non-empty strings"):
+        IncidentCase(case_id="INC-005", title="Bad IDs", severity="low", alert_ids=["A-1", None])
+
+
+def test_case_rejects_non_string_closure_summary():
+    case = IncidentCase(case_id="INC-006", title="Bad closure", severity="low")
+    with pytest.raises(ValueError, match="closure_summary"):
+        case.transition(CaseStatus.CLOSED, closure_summary=123)
+
+
+def test_evidence_ledger_rejects_non_string_metadata():
+    ledger = EvidenceLedger()
+    with pytest.raises(ValueError, match="non-empty strings"):
+        ledger.append(evidence_type="alert", reference="A-1", note=None, recorded_at=FIXED_TIME)
