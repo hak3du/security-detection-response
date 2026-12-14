@@ -16,7 +16,7 @@ def test_cli_emits_machine_readable_alerts(capsys):
 
 def test_cli_reports_malformed_input_with_nonzero_exit(tmp_path, capsys):
     path = tmp_path / "broken.jsonl"
-    path.write_text('{"event_id": "incomplete"}\\n', encoding="utf-8")
+    path.write_text('{"event_id": "incomplete"}' + chr(10), encoding="utf-8")
     assert main(["detect", str(path)]) == 2
     assert f"{path}:1" in capsys.readouterr().err
 
@@ -26,3 +26,10 @@ def test_cli_reports_empty_result_without_error(tmp_path, capsys):
     path.write_text("", encoding="utf-8")
     assert main(["detect", str(path)]) == 0
     assert "No alerts" in capsys.readouterr().out
+
+
+def test_cli_evaluates_labelled_scenarios(capsys):
+    scenario_file = Path(__file__).parents[1] / "data/evaluation/scenarios.json"
+    assert main(["evaluate", str(scenario_file)]) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["aggregate"]["matched_scenarios"] == result["aggregate"]["scenarios"]
