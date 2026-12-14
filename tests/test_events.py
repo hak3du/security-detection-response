@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -77,9 +78,7 @@ def test_events_from_mappings_rejects_duplicate_ids():
 
 def test_direct_event_construction_also_freezes_nested_attributes():
     event = SecurityEvent(
-        event_id="direct", timestamp=__import__("datetime").datetime.now(
-            __import__("datetime").timezone.utc
-        ),
+        event_id="direct", timestamp=datetime.now(timezone.utc),
         event_type="authentication", source="test", principal="user",
         outcome="SUCCESS", resource="app", attributes={"nested": {"items": ["one"]}},
     )
