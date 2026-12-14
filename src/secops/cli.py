@@ -26,12 +26,20 @@ def build_parser() -> argparse.ArgumentParser:
     investigate = subparsers.add_parser("investigate", help="create a local evidence-linked case from detected alerts")
     investigate.add_argument("event_file", help="path to a JSONL event fixture")
     investigate.add_argument("--database", help="optional SQLite path for durable event, alert and case records")
+    verify = subparsers.add_parser("verify", help="verify persisted evidence chains in a SQLite database")
+    verify.add_argument("--database", required=True, help="SQLite database path to verify")
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
+        if args.command == "verify":
+            with SQLiteStore(args.database) as store:
+                report = store.verify_integrity()
+            print(json.dumps(report, indent=2))
+            return 0 if report["valid"] else 1
+
         if args.command == "evaluate":
             scenarios = json.loads(Path(args.scenario_file).read_text(encoding="utf-8"))
             if not isinstance(scenarios, list):
