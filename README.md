@@ -1,22 +1,20 @@
 # Security Detection & Response
 
-A locally executable security-operations engineering lab for event validation, explainable detections, incident workflow controls, and tamper-evident evidence recording.
+A locally executable security-operations engineering tool for validating normalized events, correlating authentication activity, producing explainable alerts, and preserving investigation records in SQLite.
 
-> **Scope:** Synthetic, explicitly labelled telemetry and local fixtures only. No production SIEM, EDR, Azure, Microsoft 365, or external service integration is required. This project demonstrates the behaviour of this code; it does not claim production platform operation or verified incident response experience.
+> **Scope:** Synthetic, explicitly labelled telemetry and local fixtures. No cloud account or external service is required. This is a local reference implementation, not a deployed SIEM or a claim of production incident-response experience.
 
 ## Capabilities
 
-- Strict JSONL event parsing, timezone validation, and UTC normalization.
-- Deterministic authentication-burst detection using a sliding time window.
-- Correlation of repeated authentication failures followed by a successful sign-in.
+- Strict JSONL validation, timezone normalization and recursively immutable event attributes.
+- Deterministic authentication-burst detection.
+- Failure-to-success correlation scoped by principal, provider and available source IP/device/session identifiers.
 - Privileged-role assignment alerts with actor context.
-- Stable rule IDs, severity, confidence, rationale, and source event references.
-- Incident case state machine with explicit transition and closure controls.
-- End-to-end local investigation case generation from emitted alerts and source-event references.
-- SHA-256 chained evidence ledger with integrity verification.
-- Local CLI output in readable or JSON form.
-- Scenario-based evaluation with per-rule precision, recall, and F1.
-- Automated positive, negative, boundary, ordering, input-validation, and integrity tests.
+- Alert rationale, confidence, severity and source-event references.
+- Incident state machine and SHA-256 chained evidence ledger.
+- Optional SQLite persistence for events, alerts, cases and evidence records.
+- Transactional writes, foreign-key constraints, schema versioning and idempotent event/alert ingestion.
+- Scenario-based precision, recall and F1 evaluation against the bundled synthetic fixture set.
 
 ## Quick start
 
@@ -29,48 +27,45 @@ python -m venv .venv
 python -m pip install -e ".[dev]"
 pytest
 python -m secops.cli detect data/events/authentication.jsonl
-python -m secops.cli detect data/events/authentication.jsonl --output json
 python -m secops.cli evaluate data/evaluation/scenarios.json
 python -m secops.cli investigate data/events/authentication.jsonl
 ```
 
-## Repository map
+## Persist an investigation locally
 
-```text
-src/secops/       Event, detection, CLI, and incident workflow modules
-data/events/      Synthetic JSONL fixtures
-tests/            Automated regression and adversarial tests
-docs/             Architecture, trust boundaries, and response runbooks
-.github/workflows CI validation
+```bash
+python -m secops.cli investigate data/events/authentication.jsonl --database ./state/secops.db
+python -m secops.cli detect data/events/authentication.jsonl --database ./state/secops.db --output json
 ```
+
+SQLite creates the parent directory when needed. Replaying identical event and alert records is idempotent. Reusing an identifier for different content is rejected rather than silently overwriting prior evidence.
 
 ## Detection catalogue
 
 | Rule | Purpose | Default trigger |
 |---|---|---|
 | AUTH-001 | Authentication failure burst | 5+ failures in 10 minutes per principal |
-| AUTH-002 | Failure followed by success | 3+ prior failures in 10 minutes before success |
+| AUTH-002 | Failure followed by success | 3+ failures in 10 minutes, same principal/provider and matching available source context |
 | IAM-002 | Privileged role assignment | Successful assignment of a known privileged role or explicit boolean flag |
 
-Rules emit investigative leads, not proof of compromise. Thresholds require environment-specific baselining before operational use.
+Rules produce investigative leads, not proof of compromise. Missing source context lowers AUTH-002 confidence. Thresholds require environment-specific baselining before operational use.
 
-## Detection evaluation
+## Evaluation
 
-Run the labelled synthetic scenario suite:
+Run the labelled scenario suite:
 
 ```bash
 python -m secops.cli evaluate data/evaluation/scenarios.json
 ```
 
-The evaluator compares emitted rule IDs with explicit expected labels and reports per-rule and aggregate precision, recall, and F1. The bundled scenarios are a smoke-test corpus, not a statistically meaningful benchmark or evidence of real-world detection efficacy. Extend the corpus with independently reviewed benign and malicious cases before making operational performance claims.
+The bundled cases are synthetic regression fixtures, not independently reviewed ground truth or a statistically meaningful benchmark. Their metrics must not be presented as real-world detection efficacy.
 
-## Engineering and evidence limits
+## Trust boundaries and operational limits
 
-- Fixtures are synthetic and contain no real incident evidence.
-- Input timestamps are not independently trusted or clock-validated.
-- The evidence chain detects tampering within the exported sequence but is not cryptographically signed, remotely anchored, or immutable storage.
-- The case model is an in-process reference implementation, not a multi-user case-management service.
-- No automated containment or external integration is implemented.
-- CI must execute successfully before a passing test status is claimed.
+- Input events are only as trustworthy as their source; timestamps are normalized, not independently authenticated.
+- SQLite is a local persistence layer, not a multi-user database service or immutable evidence vault.
+- The evidence chain detects modification within the stored sequence. It is not signed, remotely anchored or protected from an attacker with database write access.
+- No external SIEM/EDR integration, automated containment, high availability or production SLA is implemented.
+- CI and local tests must execute successfully before a passing validation claim is made.
 
 See [architecture and trust boundaries](docs/architecture.md) and the [authentication-burst runbook](docs/runbooks/authentication-burst.md).
